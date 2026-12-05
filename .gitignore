@@ -11,3 +11,4 @@ style.css
 .DS_Store
 venv
 .venv
+.env
