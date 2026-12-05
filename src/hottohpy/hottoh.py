@@ -1,170 +1,110 @@
-import asyncio
-import threading
-import time
-from .request import CommandMode, Request
-from .const import StoveCommands, StoveRegisters, StoveState, StoveManufacturer
-from .client import HottohRemoteClient
 import logging
+
 from bitstring import BitArray
 
-# _LOGGER = logging.getLogger(__name__)
+from .client import DEFAULT_POLL_INTERVAL, HottohRemoteClient
+from .const import StoveCommands, StoveManufacturer, StoveRegisters, StoveState
 
 MAX_CONNECTION_RETRIES = 3
+
 
 class HottohConnectionError(Exception):
     """Hottoh connection exception."""
 
-    pass
 
 class Hottoh:
-    def __init__(self, address, port, id=0):
+    def __init__(self, address, port, id=0, poll_interval=DEFAULT_POLL_INTERVAL):
         """Communicate with HottoH stove wifi module"""
         self.log = logging.getLogger(__name__)
         self.port = port
         self.address = address
-        self.client = HottohRemoteClient(self.address, self.port, id)
+        self.client = HottohRemoteClient(self.address, self.port, id, poll_interval)
 
     def connect(self):
         self.client.start()
 
-    def disconnect(self):
-        self.client.stop()
+    def disconnect(self, timeout=None):
+        """Close the connection; with a timeout, wait until it is released."""
+        self.client.stop(timeout)
 
     def is_connected(self):
         return self.client.is_connected()
 
+    def has_data(self):
+        """Return True once a full data frame has been received."""
+        return self.client._data is not None
+
+    def add_listener(self, listener):
+        """Call listener (from the client thread) when stove data changes.
+
+        Returns a function that removes the listener.
+        """
+        return self.client.add_listener(listener)
+
     def _extractData(self, data):
         # Split data to an array
         return data.split(";")
-            
+
     def _getMac(self):
         return "aabbccddeeff"
 
+    def _send(self, command, value):
+        return self.client.sendCommand(parameters=[str(command.value), str(value)])
+
+    @staticmethod
+    def _tenths(value):
+        """Temperatures are sent in tenths of degree, as an integer."""
+        return int(round(float(value) * 10))
+
     def set_temperature(self, value):
         """Set Target Temperature of the stove"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[
-                    str(StoveCommands.PARAM_AMBIANCE_TEMPERATURE_1.value),
-                    str(value * 10),
-                ]
-            )
-            return result
-        except:
-            raise
+        return self._send(
+            StoveCommands.PARAM_AMBIANCE_TEMPERATURE_1, self._tenths(value)
+        )
 
     def set_water_temperature(self, value):
         """Set Target Water Temperature of the stove"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[
-                    str(StoveCommands.INCONNU_4.value),
-                    str(value * 10),
-                ]
-            )
-            return result
-        except:
-            raise
+        return self._send(StoveCommands.INCONNU_4, self._tenths(value))
 
     def set_power_level(self, value):
         """Set power level of the stove"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[str(StoveCommands.PARAM_NIVEAU_PUISSANCE.value), str(value)]
-            )
-            return result
-        except:
-            raise
+        return self._send(StoveCommands.PARAM_NIVEAU_PUISSANCE, int(value))
 
     def set_speed_fan_1(self, value):
         """Set speed level of Fan 1"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[str(StoveCommands.PARAM_NIVEAU_FAN_1.value), str(value)]
-            )
-            return result
-        except:
-            raise
+        return self._send(StoveCommands.PARAM_NIVEAU_FAN_1, int(value))
 
     def set_speed_fan_2(self, value):
         """Set speed level of Fan 2"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[str(StoveCommands.PARAM_NIVEAU_FAN_2.value), str(value)]
-            )
-            return result
-        except:
-            raise
+        return self._send(StoveCommands.PARAM_NIVEAU_FAN_2, int(value))
 
     def set_speed_fan_3(self, value):
         """Set speed level of Fan 3"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[str(StoveCommands.PARAM_NIVEAU_FAN_3.value), str(value)]
-            )
-            return result
-        except:
-            raise
+        return self._send(StoveCommands.PARAM_NIVEAU_FAN_3, int(value))
 
     def set_eco_mode_on(self):
         """Set Eco Mode of the stove"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[str(StoveCommands.PARAM_ECO_MODE.value), "1"]
-            )
-            return result
-        except:
-            raise
+        return self._send(StoveCommands.PARAM_ECO_MODE, 1)
 
     def set_eco_mode_off(self):
         """Set Eco Mode of the stove"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[str(StoveCommands.PARAM_ECO_MODE.value), "0"]
-            )
-            return result
-        except:
-            raise
+        return self._send(StoveCommands.PARAM_ECO_MODE, 0)
 
     def set_chrono_mode_on(self):
-        """Set Eco Mode of the stove"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[str(StoveCommands.PARAM_CHRONO_ON_OFF.value), "1"]
-            )
-            return result
-        except:
-            raise
+        """Set Chrono Mode of the stove"""
+        return self._send(StoveCommands.PARAM_CHRONO_ON_OFF, 1)
 
     def set_chrono_mode_off(self):
-        """Set Eco Mode of the stove"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[str(StoveCommands.PARAM_CHRONO_ON_OFF.value), "0"]
-            )
-            return result
-        except:
-            raise
+        """Set Chrono Mode of the stove"""
+        return self._send(StoveCommands.PARAM_CHRONO_ON_OFF, 0)
 
     def set_on(self):
         """Set On/ Off  the stove"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[str(StoveCommands.PARAM_ON_OFF.value), "1"]
-            )
-            return result
-        except:
-            raise
+        return self._send(StoveCommands.PARAM_ON_OFF, 1)
 
     def set_off(self):
         """Set On/ Off  the stove"""
-        try:
-            result = self.client.sendCommand(
-                parameters=[str(StoveCommands.PARAM_ON_OFF.value), "0"]
-            )
-            return result
-        except:
-            raise
+        return self._send(StoveCommands.PARAM_ON_OFF, 0)
 
     def get_smoke_temperature(self):
         return float(self._getSmokeTemperature())
@@ -230,22 +170,22 @@ class Hottoh:
         return int(self._getSetMaxSpeedFan1())
 
     def get_speed_fan_2(self):
-        return float(self._getSpeedFan2())
+        return int(self._getSpeedFan2())
 
     def get_set_speed_fan_2(self):
-        return float(self._getSetSpeedFan2())
+        return int(self._getSetSpeedFan2())
 
     def get_set_max_speed_fan_2(self):
-        return float(self._getSetMaxSpeedFan2())
+        return int(self._getSetMaxSpeedFan2())
 
     def get_speed_fan_3(self):
-        return float(self._getSpeedFan3())
+        return int(self._getSpeedFan3())
 
     def get_set_speed_fan_3(self):
-        return float(self._getSetSpeedFan3())
+        return int(self._getSetSpeedFan3())
 
     def get_set_max_speed_fan_3(self):
-        return float(self._getSetMaxSpeedFan3()) 
+        return int(self._getSetMaxSpeedFan3()) 
 
     def get_power_level(self):
         return float(self._getPowerLevel())
@@ -687,7 +627,8 @@ class Hottoh:
     def getFanNumber(self):
         type = self._getStoveTypeBitArray()
         nb = type[12:14]
-        return nb.int
+        # 2-bit unsigned field: 0..3 fans (".int" is signed: 2 fans gave -2)
+        return nb.uint
     
     def isTempRoom1Enabled(self):
         type = self._getStoveTypeBitArray()
