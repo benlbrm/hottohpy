@@ -346,6 +346,10 @@ class Hottoh:
             return "error_cover_open"
         if StoveState.STATUS_NO_PELLET== int(self.client._data[StoveRegisters.INDEX_STOVE_STATE]):
             return "error_no_pellet"
+        if StoveState.STATUS_FLAME_STOP == int(self.client._data[StoveRegisters.INDEX_STOVE_STATE]):
+            return "error_flame_stop"
+        if StoveState.STATUS_IGNITION_FAILED_2 == int(self.client._data[StoveRegisters.INDEX_STOVE_STATE]):
+            return "error_ignition_failed"
         return str(self.client._data[StoveRegisters.INDEX_STOVE_STATE])
 
     def _getStoveIsOn(self):

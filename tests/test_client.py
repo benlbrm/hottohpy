@@ -38,6 +38,7 @@ class FakeStove:
         self.server.listen(1)
         self.port = self.server.getsockname()[1]
         self.set_temp = 200
+        self.state = 8
         self.writes = []
         self.split_frames = False
         self.connections = 0
@@ -84,7 +85,7 @@ class FakeStove:
         elif params[0] == "2":
             fields = ["#00000C---0000DATR2", "0", "0", "40", "0", "0"]
         else:
-            fields = dat0_fields(self.set_temp)
+            fields = dat0_fields(self.set_temp, self.state)
         frame = (";".join(fields) + ";ABCD\n").encode()
         if self.split_frames:
             half = len(frame) // 2
@@ -134,6 +135,23 @@ def test_reads_stove_data(hottoh):
     assert hottoh.get_is_on() is True
     assert hottoh.get_set_speed_fan_2() == 2
     assert hottoh.get_air_ex_1() == 40.0
+
+
+@pytest.mark.parametrize(
+    ("state", "action"),
+    [
+        (53, "error_flame_stop"),
+        (54, "error_ignition_failed"),
+        (60, "error_ignition_failed"),
+        (99, "99"),
+    ],
+)
+def test_alarm_codes(stove, hottoh, state, action):
+    """Edilkamin alarms 53 and 54 are named, unknown codes stay raw."""
+    stove.state = state
+    hottoh.connect()
+    assert wait_for(hottoh.has_data)
+    assert hottoh.get_action() == action
 
 
 def test_frames_split_in_several_segments(stove, hottoh):
