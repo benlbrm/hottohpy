@@ -20,6 +20,9 @@ class StoveState(IntEnum):
     STATUS_END_PELLET = 15
     STATUS_BLACK_OUT = 16
     STATUS_ANTI_FREEZE = 17
+    # Alarms seen on Edilkamin stoves (ha-hottoh-component#36).
+    STATUS_FLAME_STOP = 53
+    STATUS_IGNITION_FAILED_2 = 54
     STATUS_INGNITION_FAILED = 60
     STATUS_NO_PELLET = 61
     STATUS_COVER_OPEN = 69
