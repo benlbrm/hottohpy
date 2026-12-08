@@ -207,6 +207,12 @@ class HottohRemoteClient:
                 self._commands.put(parameters)
                 raise
             self._log.debug("Get Response command %s", res)
+            if res and res[0].endswith("DATWERR"):
+                # e.g. "#00000C---0006DATWERR;4;3CC8": the stove refused it.
+                code = res[1] if len(res) > 2 else "?"
+                self._log.warning(
+                    "The stove refused the command %s (error %s)", parameters, code
+                )
 
     def _close_socket(self):
         sock, self._socket = self._socket, None
