@@ -1,5 +1,6 @@
 """Tests for hottohpy against a fake stove TCP server."""
 
+import logging
 import socket
 import threading
 import time
@@ -40,6 +41,7 @@ class FakeStove:
         self.set_temp = 200
         self.state = 8
         self.writes = []
+        self.refused = set()
         self.split_frames = False
         self.connections = 0
         self.closed = threading.Event()
@@ -79,9 +81,12 @@ class FakeStove:
             fields = ["#00000C---0000INFR", "1.2.3", "80"]
         elif command == "DATW":
             self.writes.append(params[:2])
-            if params[0] == "3":
-                self.set_temp = int(params[1])
-            fields = ["#00000C---0000DATW", "OK"]
+            if params[0] in self.refused:
+                fields = ["#00000C---0006DATWERR", "4"]
+            else:
+                if params[0] == "3":
+                    self.set_temp = int(params[1])
+                fields = ["#00000C---0000DATW", "OK"]
         elif params[0] == "2":
             fields = ["#00000C---0000DATR2", "0", "0", "40", "0", "0"]
         else:
@@ -232,3 +237,14 @@ def test_unreachable_stove_stops_quickly():
     start = time.monotonic()
     client.disconnect(timeout=3)
     assert time.monotonic() - start < 1
+
+
+def test_refused_command_is_logged(stove, hottoh, caplog):
+    """A DATWERR answer (ha-hottoh-component#40) is reported, not swallowed."""
+    stove.refused = {"8"}
+    hottoh.connect()
+    assert wait_for(hottoh.has_data)
+    with caplog.at_level(logging.WARNING, logger="hottohpy"):
+        hottoh.set_chrono_mode_on()
+        assert wait_for(lambda: "refused the command" in caplog.text)
+    assert "['8', '1']" in caplog.text and "error 4" in caplog.text
