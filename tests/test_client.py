@@ -8,6 +8,7 @@ import time
 import pytest
 
 from hottohpy import Hottoh
+from hottohpy.client import COMMAND_TIMEOUT, HottohRemoteClient
 
 # Stove type 0b1001: room 1 sensor enabled, 2 fans (bits 12-13 = "10").
 STOVE_TYPE = 9
@@ -248,3 +249,45 @@ def test_refused_command_is_logged(stove, hottoh, caplog):
         hottoh.set_chrono_mode_on()
         assert wait_for(lambda: "refused the command" in caplog.text)
     assert "['8', '1']" in caplog.text and "error 4" in caplog.text
+
+
+def _fail_first_send(client, sent):
+    """Replace the socket write: the first call fails like a lost connection."""
+    failures = [OSError("connection lost")]
+
+    def set_data(parameters):
+        if failures:
+            raise failures.pop()
+        sent.append(parameters)
+        return ["OK"]
+
+    client._set_data = set_data
+
+
+def test_order_is_kept_after_a_connection_error():
+    client = HottohRemoteClient()
+    sent = []
+    _fail_first_send(client, sent)
+    client.sendCommand(["0", "1"])
+    client.sendCommand(["0", "0"])
+    with pytest.raises(OSError):
+        client._flush_commands()
+    client._flush_commands()  # once reconnected
+    assert sent == [["0", "1"], ["0", "0"]]
+
+
+def test_old_commands_are_dropped(monkeypatch, caplog):
+    client = HottohRemoteClient()
+    sent = []
+    _fail_first_send(client, sent)
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    client.sendCommand(["0", "1"])
+    with pytest.raises(OSError):
+        client._flush_commands()
+    now[0] += COMMAND_TIMEOUT + 1
+    client.sendCommand(["2", "3"])
+    with caplog.at_level(logging.WARNING, logger="hottohpy"):
+        client._flush_commands()
+    assert sent == [["2", "3"]]
+    assert "['0', '1'] dropped" in caplog.text

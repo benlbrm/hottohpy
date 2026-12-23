@@ -6,10 +6,11 @@ read the last received frames (``_info``, ``_data``, ``_data2``) and can
 register listeners to be notified when they change.
 """
 
+import collections
 import logging
-import queue
 import socket
 import threading
+import time
 
 from .request import Request
 
@@ -19,6 +20,9 @@ DEFAULT_POLL_INTERVAL = 1.0
 SOCKET_TIMEOUT = 10.0
 FRAME_GAP_TIMEOUT = 0.5
 RECONNECT_DELAY = 5.0
+# A write command that could not be sent within this delay is dropped: turning
+# the stove on long after it was asked for would be unexpected.
+COMMAND_TIMEOUT = 30.0
 FRAME_END = b"\n"
 RECV_SIZE = 1024
 # DAT page 0 must hold every register up to INDEX_FAN_3_SET_MAX (35).
@@ -47,7 +51,8 @@ class HottohRemoteClient:
         self._thread = None
         self._connected = False
         self._connect_error_logged = False
-        self._commands = queue.Queue()
+        # (deadline, parameters), oldest first. Only the client thread removes.
+        self._commands = collections.deque()
         self._wake = threading.Event()
         self._stop_event = threading.Event()
         self._listeners = []
@@ -86,8 +91,12 @@ class HottohRemoteClient:
     # --------------------------------------------------------------- commands
 
     def sendCommand(self, parameters):
-        """Queue a write command; it is sent at the start of the next cycle."""
-        self._commands.put(list(parameters))
+        """Queue a write command; it is sent at the start of the next cycle.
+
+        Commands are sent in order, and dropped after COMMAND_TIMEOUT seconds.
+        """
+        deadline = time.monotonic() + COMMAND_TIMEOUT
+        self._commands.append((deadline, list(parameters)))
         self._wake.set()
         return True
 
@@ -194,18 +203,18 @@ class HottohRemoteClient:
         self._wake.wait(self.poll_interval)
 
     def _flush_commands(self):
-        while True:
-            try:
-                parameters = self._commands.get_nowait()
-            except queue.Empty:
-                return
+        while self._commands:
+            deadline, parameters = self._commands[0]
+            if time.monotonic() > deadline:
+                self._commands.popleft()
+                self._log.warning(
+                    "Command %s dropped, it could not be sent in time", parameters
+                )
+                continue
             self._log.debug("Send Command %s", parameters)
-            try:
-                res = self._set_data(parameters)
-            except OSError:
-                # Keep the command for the next connection.
-                self._commands.put(parameters)
-                raise
+            # On OSError the command stays first, for the next connection.
+            res = self._set_data(parameters)
+            self._commands.popleft()
             self._log.debug("Get Response command %s", res)
             if res and res[0].endswith("DATWERR"):
                 # e.g. "#00000C---0006DATWERR;4;3CC8": the stove refused it.
