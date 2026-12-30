@@ -3,7 +3,13 @@ import logging
 from bitstring import BitArray
 
 from .client import DEFAULT_POLL_INTERVAL, HottohRemoteClient
-from .const import StoveCommands, StoveManufacturer, StoveRegisters, StoveState
+from .const import (
+    StoveChronoMode,
+    StoveCommands,
+    StoveManufacturer,
+    StoveRegisters,
+    StoveState,
+)
 
 MAX_CONNECTION_RETRIES = 3
 
@@ -371,10 +377,13 @@ class Hottoh:
     def _getChronoMode(self):
         if self.client._data is None:
             return None
-        if self.client._data[StoveRegisters.INDEX_TIMER_ON] == "1":
-            return "on"
-        else:
+        # 0 is off, 1 sleep, 2 to 5 on in a time slot (StoveChronoMode).
+        # Only 1 was read as on before, but MCZ and Edilkamin stoves report 2.
+        try:
+            mode = int(self.client._data[StoveRegisters.INDEX_TIMER_ON])
+        except (IndexError, TypeError, ValueError):
             return "off"
+        return "on" if mode > StoveChronoMode.CHRONO_OFF else "off"
 
     def _getTemperatureRoom1(self):
         if self.client._data is not None:
