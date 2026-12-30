@@ -14,13 +14,14 @@ from hottohpy.client import COMMAND_TIMEOUT, HottohRemoteClient
 STOVE_TYPE = 9
 
 
-def dat0_fields(set_temp=200, state=8, on="1"):
+def dat0_fields(set_temp=200, state=8, on="1", chrono="0"):
     fields = ["0"] * 36
     fields[0] = "#00000C---0000DATR0"
     fields[1] = "9"  # manufacturer CMG
     fields[4] = str(STOVE_TYPE)
     fields[5] = str(state)
     fields[6] = on
+    fields[8] = chrono
     fields[9] = "215"  # room 1: 21.5 °C
     fields[10] = str(set_temp)
     fields[21] = "1234"
@@ -41,6 +42,7 @@ class FakeStove:
         self.port = self.server.getsockname()[1]
         self.set_temp = 200
         self.state = 8
+        self.chrono = "0"
         self.writes = []
         self.refused = set()
         self.split_frames = False
@@ -91,7 +93,7 @@ class FakeStove:
         elif params[0] == "2":
             fields = ["#00000C---0000DATR2", "0", "0", "40", "0", "0"]
         else:
-            fields = dat0_fields(self.set_temp, self.state)
+            fields = dat0_fields(self.set_temp, self.state, chrono=self.chrono)
         frame = (";".join(fields) + ";ABCD\n").encode()
         if self.split_frames:
             half = len(frame) // 2
@@ -158,6 +160,18 @@ def test_alarm_codes(stove, hottoh, state, action):
     hottoh.connect()
     assert wait_for(hottoh.has_data)
     assert hottoh.get_action() == action
+
+
+@pytest.mark.parametrize(
+    ("chrono", "is_on"),
+    [("0", False), ("1", True), ("2", True), ("5", True), ("", False)],
+)
+def test_chrono_mode(stove, hottoh, chrono, is_on):
+    """Chrono is on for every mode but 0: MCZ and Edilkamin stoves report 2."""
+    stove.chrono = chrono
+    hottoh.connect()
+    assert wait_for(hottoh.has_data)
+    assert hottoh.get_chrono_mode() is is_on
 
 
 def test_frames_split_in_several_segments(stove, hottoh):
